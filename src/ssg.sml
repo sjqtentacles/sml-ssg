@@ -28,7 +28,7 @@ struct
                            (String.extract (line, 3, NONE))
 
   (* Parse a single "key: value" frontmatter line; NONE for a blank or
-     colon-less line and for a comment (first non-space character `#`). *)
+     colon-less line. A commented-out pair keeps its `#` in the key. *)
   fun parseLine line =
     let
       val (k, r) = Substring.splitl (fn c => c <> #":") (Substring.full line)
@@ -39,7 +39,7 @@ struct
           val key = trim (Substring.string k)
           val value = trim (Substring.string (Substring.triml 1 r))
         in
-          if key = "" orelse String.isPrefix "#" key then NONE else SOME (key, value)
+          if key = "" then NONE else SOME (key, value)
         end
     end
 
@@ -57,13 +57,15 @@ struct
                                                   | NONE => "")
               else
                 (case next of SOME k => block (k, line :: lines) | NONE => none)
-      (* Text that holds no pair at all is not frontmatter but Markdown between
-         two thematic breaks, so it stays in the body. *)
+      (* Text that holds no pair at all, not even a commented-out one, is not
+         frontmatter but Markdown between two thematic breaks, so it stays in
+         the body. *)
       and close (lines, body) =
         case List.mapPartial parseLine lines of
             [] => if List.all (fn l => trim l = "") lines
                   then { frontmatter = [], body = body } else none
-          | pairs => { frontmatter = pairs, body = body }
+          | pairs => { frontmatter = List.filter (not o String.isPrefix "#" o #1) pairs
+                     , body = body }
     in
       case lineAt (source, start) of
           (line, SOME k) => if isDelimiter line then block (k, []) else none

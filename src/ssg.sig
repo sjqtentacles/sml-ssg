@@ -19,8 +19,8 @@
 signature SSG =
 sig
   (* Parse a leading frontmatter block. If the source does not begin with a
-     well-formed `---` block, or the block has text but no `key: value` line
-     (Markdown between two thematic breaks), `frontmatter` is empty and `body`
+     well-formed `---` block, or the block has text but no `key: value` line,
+     commented out or not (Markdown between two thematic breaks), `frontmatter` is empty and `body`
      is the whole source unchanged. *)
   val parseFrontmatter : string -> { frontmatter : (string * string) list
                                    , body : string }

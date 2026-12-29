@@ -56,6 +56,7 @@ struct
       checkParse "closing delimiter at end of source" "---\na: 1\n---" ("a=1", "");
       checkParse "blank block" "---\n\n---\nbody" ("", "body");
       checkParse "comment lines skipped" "---\n# note: x\na: 1\n  #b: 2\n---\nbody" ("a=1", "body");
+      checkParse "block with only a commented-out pair" "---\n# title: Hi\n---\nbody" ("", "body");
       unchanged "thematic breaks around text" "---\nIntro\n---\nMore";
       unchanged "thematic breaks around a heading" "---\n# Intro\n---\nMore";
       unchanged "four dashes do not open a block" "----\na: 1\n---\nbody";
