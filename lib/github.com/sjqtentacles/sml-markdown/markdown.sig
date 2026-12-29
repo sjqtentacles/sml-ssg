@@ -4,9 +4,14 @@
    sml-html library, plus a convenience that renders straight to an HTML string.
 
    Supported blocks: ATX headings, paragraphs, fenced/indented code blocks,
-   blockquotes, unordered/ordered lists (flat, with nesting), thematic breaks.
+   blockquotes, unordered/ordered lists (nested, tight or loose), thematic
+   breaks.
    Supported inline: emphasis, strong, code spans, links, images, autolinks,
-   hard line breaks, backslash escapes. *)
+   hard line breaks, backslash escapes.
+
+   Link and image URLs that could run script or read local files (javascript:,
+   vbscript:, file:, and data: other than common image types) come out as an
+   empty href or src. *)
 
 signature MARKDOWN =
 sig

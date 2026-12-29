@@ -243,7 +243,8 @@ struct
     case v of
         Str s => s
       | Bool b => Bool.toString b
-      | Num i => Int.toString i
+      | Num i =>  (* Int.toString writes SML's `~` for the minus sign *)
+          String.map (fn #"~" => #"-" | c => c) (Int.toString i)
       | Null => ""
       | List _ => ""
       | Map _ => ""
