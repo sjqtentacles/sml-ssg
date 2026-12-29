@@ -38,6 +38,42 @@ struct
       checkString "value may contain colons" ("url=http://x:8080/p", fmStr (#frontmatter colon))
     end
 
+  (* source, expected pairs, expected body *)
+  fun checkParse name source (pairs, body) =
+    let val r = Ssg.parseFrontmatter source
+    in checkString name (pairs ^ "|" ^ body, fmStr (#frontmatter r) ^ "|" ^ #body r) end
+
+  fun suiteDelimiters () =
+    let
+      fun unchanged name source = checkParse name source ("", source)
+      fun page template source = Ssg.renderPage { template = template, source = source }
+    in
+      section "frontmatter delimiters and comments";
+      checkParse "CRLF source" "---\r\ntitle: Hi\r\n---\r\nbody" ("title=Hi", "body");
+      checkParse "delimiters with trailing blanks" "--- \ntitle: Hi\n---\t \nbody"
+        ("title=Hi", "body");
+      checkParse "byte order mark" "\239\187\191---\ntitle: Hi\n---\nbody" ("title=Hi", "body");
+      checkParse "closing delimiter at end of source" "---\na: 1\n---" ("a=1", "");
+      checkParse "blank block" "---\n\n---\nbody" ("", "body");
+      checkParse "comment lines skipped" "---\n# note: x\na: 1\n  #b: 2\n---\nbody" ("a=1", "body");
+      unchanged "thematic breaks around text" "---\nIntro\n---\nMore";
+      unchanged "thematic breaks around a heading" "---\n# Intro\n---\nMore";
+      unchanged "four dashes do not open a block" "----\na: 1\n---\nbody";
+      unchanged "unclosed block" "---\r\na: 1\r\nbody";
+      unchanged "byte order mark without a block" "\239\187\191text";
+      section "dotted frontmatter keys";
+      checkString "dotted key" ("X", page "{{site.name}}" "---\nsite.name: X\n---\n");
+      checkString "shared prefix, first duplicate wins"
+        ("T,I", page "{{og.title}},{{og.image}}"
+                  "---\nog.title: T\nog.image: I\nog.title: U\n---\n");
+      checkString "plain key wins when listed first"
+        ("X,", page "{{site}},{{site.name}}" "---\nsite: X\nsite.name: Y\n---\n");
+      checkString "plain key wins when listed last"
+        ("X,", page "{{site}},{{site.name}}" "---\nsite.name: Y\nsite: X\n---\n");
+      checkString "content.x cannot replace content"
+        ("<p>b</p>", page "{{{content}}}" "---\ncontent.x: Y\n---\nb")
+    end
+
   fun suiteMarkdown () =
     ( section "markdown rendering"
     ; checkString "markdownToHtml of body" (pageBodyHtml, Ssg.markdownToHtml pageBody)
@@ -76,6 +112,7 @@ struct
   fun run () =
     ( reset ()
     ; suiteFrontmatter ()
+    ; suiteDelimiters ()
     ; suiteMarkdown ()
     ; suiteRenderPage ()
     ; suiteRenderSite ()

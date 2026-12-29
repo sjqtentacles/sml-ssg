@@ -11,18 +11,24 @@ struct
     Substring.string
       (Substring.dropr Char.isSpace (Substring.dropl Char.isSpace (Substring.full s)))
 
-  (* Index of the first occurrence of `sub` in `s` at or after `from`. *)
-  fun findSub (sub, s, from) =
+  (* The line starting at offset `i`, without its "\n", and the offset of the
+     next line; NONE when the source ends without a newline. *)
+  fun lineAt (s, i) =
     let
-      val n = size s
-      val m = size sub
-      fun go i =
-        if i + m > n then NONE
-        else if String.substring (s, i, m) = sub then SOME i
-        else go (i + 1)
-    in if m = 0 then SOME from else go from end
+      val (line, rest) = Substring.splitl (fn c => c <> #"\n") (Substring.extract (s, i, NONE))
+    in
+      (Substring.string line,
+       if Substring.isEmpty rest then NONE else SOME (i + Substring.size line + 1))
+    end
 
-  (* Parse a single "key: value" frontmatter line; NONE for blank/colon-less. *)
+  (* A delimiter line: "---", then only spaces, tabs or the CR of a CRLF. *)
+  fun isDelimiter line =
+    String.isPrefix "---" line
+    andalso CharVector.all (fn c => c = #" " orelse c = #"\t" orelse c = #"\r")
+                           (String.extract (line, 3, NONE))
+
+  (* Parse a single "key: value" frontmatter line; NONE for a blank or
+     colon-less line and for a comment (first non-space character `#`). *)
   fun parseLine line =
     let
       val (k, r) = Substring.splitl (fn c => c <> #":") (Substring.full line)
@@ -33,40 +39,51 @@ struct
           val key = trim (Substring.string k)
           val value = trim (Substring.string (Substring.triml 1 r))
         in
-          if key = "" then NONE else SOME (key, value)
+          if key = "" orelse String.isPrefix "#" key then NONE else SOME (key, value)
         end
     end
 
-  fun parsePairs block =
-    List.mapPartial parseLine (String.fields (fn c => c = #"\n") block)
-
   fun parseFrontmatter source =
-    if not (String.isPrefix "---\n" source) then
-      { frontmatter = [], body = source }
-    else
-      let
-        val rest = String.extract (source, 4, NONE)  (* drop opening "---\n" *)
-      in
-        (* Closing delimiter is a line "---". Handle: immediate close, a
-           "\n---\n" in the middle, or a trailing "\n---" / "...---" at EOF. *)
-        if String.isPrefix "---\n" rest then
-          { frontmatter = [], body = String.extract (rest, 4, NONE) }
-        else if rest = "---" then
-          { frontmatter = [], body = "" }
-        else
-          (case findSub ("\n---\n", rest, 0) of
-               SOME i =>
-                 { frontmatter = parsePairs (String.substring (rest, 0, i))
-                 , body = String.extract (rest, i + 5, NONE) }
-             | NONE =>
-                 if String.isSuffix "\n---" rest then
-                   { frontmatter =
-                       parsePairs (String.substring (rest, 0, size rest - 4))
-                   , body = "" }
-                 else
-                   (* No closing delimiter: treat as having no frontmatter. *)
-                   { frontmatter = [], body = source })
-      end
+    let
+      val none = { frontmatter = [], body = source }
+      (* a UTF-8 byte order mark before the block is skipped *)
+      val start = if String.isPrefix "\239\187\191" source then 3 else 0
+      (* read lines up to the closing delimiter, which may end the source *)
+      fun block (i, lines) =
+        case lineAt (source, i) of
+            (line, next) =>
+              if isDelimiter line then
+                close (List.rev lines, case next of SOME k => String.extract (source, k, NONE)
+                                                  | NONE => "")
+              else
+                (case next of SOME k => block (k, line :: lines) | NONE => none)
+      (* Text that holds no pair at all is not frontmatter but Markdown between
+         two thematic breaks, so it stays in the body. *)
+      and close (lines, body) =
+        case List.mapPartial parseLine lines of
+            [] => if List.all (fn l => trim l = "") lines
+                  then { frontmatter = [], body = body } else none
+          | pairs => { frontmatter = pairs, body = body }
+    in
+      case lineAt (source, start) of
+          (line, SOME k) => if isDelimiter line then block (k, []) else none
+        | (_, NONE) => none
+    end
+
+  (* sml-template reads `{{a.b}}` as key `b` of the map `a`, so dotted keys
+     become nested maps. The first of two equal keys wins, and a plain key `a`
+     wins over any `a.b`. *)
+  fun nest [] = []
+    | nest (([], _) :: rest) = nest rest
+    | nest (pairs as ((k :: _, _) :: _)) =
+        let
+          val (mine, others) =
+            List.partition (fn (k' :: _, _) => k' = k | ([], _) => false) pairs
+          val value =
+            case List.find (fn (ks, _) => List.length ks = 1) mine of
+                SOME (_, v) => Template.Str v
+              | NONE => Template.Map (nest (List.map (fn (ks, v) => (List.drop (ks, 1), v)) mine))
+        in (k, value) :: nest others end
 
   val markdownToHtml = Markdown.toHtml
 
@@ -77,7 +94,8 @@ struct
       (* `content` is listed first so the rendered HTML always wins over any
          frontmatter key that happens to be named "content". *)
       val pairs = ("content", Template.Str html)
-                  :: List.map (fn (k, v) => (k, Template.Str v)) frontmatter
+                  :: nest (List.map (fn (k, v) => (String.tokens (fn c => c = #".") k, v))
+                                    frontmatter)
     in
       Template.renderString template (Template.Map pairs)
     end

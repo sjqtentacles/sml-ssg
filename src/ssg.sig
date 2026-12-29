@@ -10,15 +10,18 @@
    sml-template (a Mustache-style engine).
 
    Frontmatter is a leading `---\n ... \n---\n` block of simple `key: value`
-   lines (no YAML); the rendered Markdown HTML is exposed to the template under
+   lines (no YAML). Delimiter lines may end in spaces, tabs or CRLF, a UTF-8
+   byte order mark before the block is skipped, and `#` starts a comment line;
+   the rendered Markdown HTML is exposed to the template under
    the `content` key. Because sml-template HTML-escapes `{{...}}`, templates
    must use a triple-brace `{{{content}}}` to inject the rendered HTML raw. *)
 
 signature SSG =
 sig
   (* Parse a leading frontmatter block. If the source does not begin with a
-     well-formed `---` block, `frontmatter` is empty and `body` is the whole
-     source unchanged. *)
+     well-formed `---` block, or the block has text but no `key: value` line
+     (Markdown between two thematic breaks), `frontmatter` is empty and `body`
+     is the whole source unchanged. *)
   val parseFrontmatter : string -> { frontmatter : (string * string) list
                                    , body : string }
 
@@ -28,7 +31,8 @@ sig
   (* Full single-page pipeline: parse frontmatter from `source`, render its
      Markdown body to HTML, build a template context from the frontmatter pairs
      plus a `content` key (the rendered HTML, as a string), and render
-     `template` against it with sml-template. Use `{{{content}}}` in templates. *)
+     `template` against it with sml-template. A dotted key `site.name` is read
+     with `{{site.name}}`, unless a plain key `site` is also present. Use `{{{content}}}` in templates. *)
   val renderPage : { template : string, source : string } -> string
 
   (* Render a list of (name, source) pages through one shared template,
