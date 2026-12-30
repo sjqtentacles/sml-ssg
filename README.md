@@ -22,11 +22,16 @@ byte-identical across compilers.
 
 1. **Frontmatter** — a leading `---\n ... \n---\n` block of simple `key: value`
    lines (not YAML). Parsed into a `(string * string) list`; everything after
-   the closing `---` is the Markdown body.
+   the closing `---` is the Markdown body. Delimiter lines may end in spaces,
+   tabs or CRLF, a leading UTF-8 byte order mark is skipped, and lines starting
+   with `#` are comments. A block with text but no `key: value` line, commented
+   out or not, is taken as Markdown between two thematic breaks and left in the
+   body.
 2. **Markdown** — the body is rendered to an HTML string by sml-markdown.
 3. **Template** — a sml-template context `Map` is built from the frontmatter
    pairs plus a `content` key holding the rendered HTML, then the template is
-   rendered against it.
+   rendered against it. A dotted key such as `site.name` is read with
+   `{{site.name}}`, unless a plain key `site` is also present.
 
 > **Use `{{{content}}}` (triple brace), not `{{content}}`.** sml-template
 > HTML-escapes `{{...}}` interpolations; the triple-brace form emits the value
@@ -143,7 +148,7 @@ examples/
   demo.sml        two-page site rendered through one template
 test/
   harness.sml     shared assertion harness
-  test.sml        frontmatter + pipeline vectors (16 checks)
+  test.sml        frontmatter + pipeline vectors (33 checks)
   entry.sml / main.sml
 ```
 
@@ -153,8 +158,9 @@ only needs Markdown, Template, HTML, and Buffer.
 
 ## Tests
 
-16 deterministic checks: frontmatter parsing (ordered pairs, body separation,
-missing/empty blocks, colon-bearing values), `markdownToHtml`, the full
+33 deterministic checks: frontmatter parsing (ordered pairs, body separation,
+missing/empty blocks, colon-bearing values, CRLF and byte order marks, comments,
+thematic breaks, dotted keys), `markdownToHtml`, the full
 `renderPage` pipeline (including raw `{{{content}}}` injection vs. escaped
 `{{...}}`), and `renderSite` order preservation. Run `make all-tests` to verify
 identical output under both compilers.
