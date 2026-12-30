@@ -11,10 +11,19 @@ struct
   type lab  = { l : real, a : real, b : real }
   type lch  = { l : real, c : real, h : real }
 
-  fun clamp01 (x : real) = if x < 0.0 then 0.0 else if x > 1.0 then 1.0 else x
+  (* NaN maps to 0.0, so everything downstream (roundEven) stays total. *)
+  fun clamp01 (x : real) =
+    if x > 1.0 then 1.0 else if x >= 0.0 then x else 0.0
   fun wrapHue h =
-    let val m = Real.rem (h, 360.0)
-    in if m < 0.0 then m + 360.0 else m end
+    if not (Real.isFinite h) then 0.0
+    else
+      let
+        val m = Real.rem (h, 360.0)
+        val w = if m < 0.0 then m + 360.0 else m
+      in
+        (* a tiny negative m makes the sum round to exactly 360.0 *)
+        if w >= 360.0 then 0.0 else w
+      end
 
   fun clampRgb ({r,g,b} : rgb) : rgb =
     { r = clamp01 r, g = clamp01 g, b = clamp01 b }
@@ -76,7 +85,9 @@ struct
       val l = (mx + mn) / 2.0
       val s =
         if Real.== (c, 0.0) then 0.0
-        else c / (1.0 - Real.abs (2.0 * l - 1.0))
+        (* c / (1 - |2l - 1|), written so nothing cancels near black/white *)
+        else if l <= 0.5 then c / (mx + mn)
+        else c / (2.0 - mx - mn)
     in
       { h = hueOf (r, g, b, mx, c), s = s, l = l }
     end
@@ -160,10 +171,16 @@ struct
       clampRgb (rgbToSrgb { r = r, g = g, b = bch })
     end
 
+  (* Chroma below this is not a color but the noise `toLab` leaves on a gray: up
+     to 1.8E~5, because the Y row of its matrix sums to 1.0000001, not 1. The
+     least saturated non-gray 8-bit color is far above it. *)
+  val achromatic = 1E~4
+
   fun labToLch ({l, a, b} : lab) : lch =
     let
       val c = Math.sqrt (a * a + b * b)
-      val h = if Real.== (c, 0.0) then 0.0 else wrapHue (radToDeg (Math.atan2 (b, a)))
+      val h = if c < achromatic then 0.0
+              else wrapHue (radToDeg (Math.atan2 (b, a)))
     in
       { l = l, c = c, h = h }
     end
@@ -241,7 +258,17 @@ struct
     Real.abs (l1-l2) <= eps andalso Real.abs (a1-a2) <= eps
     andalso Real.abs (b1-b2) <= eps
 
-  fun toByte x = Word32.fromInt (Real.round (clamp01 x * 255.0))
+  (* Nearest int, ties to even, as the Basis defines Real.round; Poly/ML 5.9.2
+     on arm64 rounds ties away from zero. *)
+  fun roundEven (x : real) : int =
+    let
+      val n = Real.floor x
+      val frac = x - Real.fromInt n
+    in
+      if frac < 0.5 orelse (Real.== (frac, 0.5) andalso n mod 2 = 0) then n else n + 1
+    end
+
+  fun toByte x = Word32.fromInt (roundEven (clamp01 x * 255.0))
 
   fun pack ({r,g,b,a} : rgba) : Word32.word =
     let
@@ -310,13 +337,13 @@ struct
 
   fun toHex ({r,g,b,a} : rgba) =
     let
-      fun bv x = Real.round (clamp01 x * 255.0)
+      fun bv x = roundEven (clamp01 x * 255.0)
     in
       "#" ^ byteToHex (bv r) ^ byteToHex (bv g)
           ^ byteToHex (bv b) ^ byteToHex (bv a)
     end
   fun toHexRgb ({r,g,b} : rgb) =
-    let fun bv x = Real.round (clamp01 x * 255.0)
+    let fun bv x = roundEven (clamp01 x * 255.0)
     in "#" ^ byteToHex (bv r) ^ byteToHex (bv g) ^ byteToHex (bv b) end
 
   fun lerp ({r=r1,g=g1,b=b1,a=a1} : rgba, {r=r2,g=g2,b=b2,a=a2} : rgba, t) : rgba =

@@ -43,7 +43,8 @@ sig
   val toLab   : rgb -> lab
   val fromLab : lab -> rgb
 
-  (* Lab <-> LCh(ab): the polar form of a*,b*. Achromatic colors get hue 0. *)
+  (* Lab <-> LCh(ab): the polar form of a*,b*. Achromatic colors
+     (chroma below 1E~4) get hue 0. *)
   val labToLch : lab -> lch
   val lchToLab : lch -> lab
   val toLch    : rgb -> lch
@@ -60,7 +61,7 @@ sig
   val approxLab : real -> lab * lab -> bool
 
   (* 32-bit packing, channel order 0xRRGGBBAA (R is the most significant byte).
-     pack clamps to [0,1] and rounds to nearest. *)
+     pack clamps to [0,1] (NaN counts as 0) and rounds to nearest. *)
   val pack   : rgba -> Word32.word
   val unpack : Word32.word -> rgba
 
